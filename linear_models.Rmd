@@ -1,0 +1,75 @@
+---
+title: "Linear models"
+output: github_document
+date: "2025-11-06"
+---
+
+load key packages
+```{r}
+library(tidyverse)
+library(p8105.datasets)
+```
+
+load the nyc airbnb data
+```{r}
+data(nyc_airbnb)
+```
+
+look at the data/do some cleaning
+```{r}
+nyc_airbnb = 
+  nyc_airbnb %>% 
+  mutate(
+    stars = review_scores_location /2
+  ) %>% 
+  rename(
+    borough = neighbourhood_group
+  ) %>% 
+  filter(borough != "Staten Island") %>% 
+  select(price, stars, borough, room_type, neighbourhood)
+```
+
+do regression
+```{r}
+fit = lm(price ~ stars + borough, data = nyc_airbnb)
+```
+
+do some additional cleaning the refit - changing the interpretation of coefficients
+note `fct_infreq` put factors in order as to how frequent they appear
+```{r}
+nyc_airbnb = 
+  nyc_airbnb %>% 
+  mutate(
+    borough = fct_infreq(borough),
+    room_type = fct_infreq(room_type)
+  )
+
+fit = lm(price ~ stars + borough, data = nyc_airbnb)
+```
+
+look at `lm` stuff
+```{r, eval = FALSE}
+summary(fit)
+names(summary(fit))
+summary(fit)[["coefficients"]]
+summary(fit)[["df"]]
+
+fitted.values(fit)
+```
+
+note: basically gives you a dataset you can manipulate
+```{r}
+fit %>% 
+  broom::tidy()
+```
+
+```{r}
+fit %>% 
+  broom::tidy() %>% 
+  mutate(
+    term = str_replace(term, "borough", "Borough: ")
+  ) %>% 
+  select(term, estimate, p.value) %>% 
+  knitr::kable(digits = 3)
+```
+
