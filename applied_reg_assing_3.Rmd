@@ -1,0 +1,97 @@
+---
+title: "applied reg assignment 3"
+output: word_document
+date: "2025-11-12"
+---
+
+load key packages
+```{r}
+library(tidyverse)
+library(readxl)
+```
+
+load the data and look at the data
+```{r}
+question_2 = 
+  read_excel("data/navy.xlsx", range = "A1:i26")
+```
+
+do regression
+```{r}
+fit = lm(y ~ x1 + x2 + x3 + x4 + x5 + x6 + x7, data = question_2)
+```
+
+calculating predictions and residuals
+```{r}
+question_2 %>% 
+  modelr::add_residuals(fit) %>%
+  modelr::add_predictions(fit)
+```
+
+residual plot - x axis = predictions and y axis = residuals
+```{r}
+  question_2 %>% 
+  modelr::add_residuals(fit) %>%
+  modelr::add_predictions(fit) %>% 
+  ggplot(aes(x = pred, y = resid)) +
+  geom_point()
+```
+
+perform log transformation on Y and refitting model
+```{r}
+trans_question_2 =
+  question_2 %>% 
+  mutate(
+    y_log = log10(y)
+  ) %>% 
+  select(-y)
+
+trans_fit = lm(y_log ~ x1 + x2 + x3 + x4 + x5 + x6 + x7, data = trans_question_2)
+
+```
+
+residual plot of transformed model
+```{r}
+trans_question_2 %>% 
+  modelr::add_residuals(trans_fit) %>%
+  modelr::add_predictions(trans_fit)
+```
+
+
+## example that is correct!
+
+```{r}
+dummy_df = 
+  tibble(
+    x = c(1,2,3,4,5),
+    y = c(2.1,2.9,4.8,7.2,10.4)
+  )
+```
+
+```{r}
+dummy_fit = lm(y ~ x, data = dummy_df)
+```
+
+```{r}
+dummy_plot =
+  dummy_df %>% 
+  modelr::add_residuals(dummy_fit) %>%
+  modelr::add_predictions(dummy_fit) %>% 
+  ggplot(aes(x = pred, y = resid)) +
+  geom_point()
+```
+
+```{r}
+new_dummy_df = 
+  dummy_df %>%
+  modelr::add_predictions(dummy_fit) %>% 
+  mutate(
+    dummy_y_hat_2 = pred ^ 2
+  )
+```
+
+```{r}
+dummy_fit = lm(y ~ x + dummy_y_hat_2, data = new_dummy_df) %>% 
+  broom::tidy()
+```
+

@@ -1,0 +1,228 @@
+---
+title: "Bootstrapping"
+output: github_document
+date: "2025-11-13"
+---
+
+```{r}
+library(tidyverse)
+library(p8105.datasets)
+library(modelr)
+```
+
+#simulate two datasets
+
+dataset with constant variation
+```{r}
+set.seed(1)
+
+n_samp = 250
+
+simu_df_const = 
+  tibble(
+    x =rnorm(n_samp, 1, 1),
+    error = rnorm(n_samp, 0, 1),
+    y = 2 + 3 * x + error
+    )
+```
+
+look at these data
+```{r}
+simu_df_const %>% 
+  ggplot(aes(x = x, y = y)) +
+  geom_point()
+```
+
+dataset with nonconstant variation
+```{r}
+simu_df_nonconst =
+  simu_df_const %>% 
+  mutate(
+    error = .75 * error * x,
+    y = 2 + 3 * x + error
+  )
+```
+
+look at these data
+```{r}
+simu_df_nonconst %>% 
+  ggplot(aes(x = x, y = y)) +
+  geom_point()
+```
+
+what 
+```{r}
+simu_df_const %>% 
+  lm(y ~ x, data = .) %>% 
+  broom::tidy() %>% 
+  knitr::kable(digits = 3)
+
+simu_df_nonconst %>% 
+  lm(y ~ x, data = .) %>% 
+  broom::tidy() %>% 
+  knitr::kable(digits = 3)
+```
+
+write a function to draw a bootstrap sample
+```{r}
+boot_sample = function(df) {
+  
+  sample_frac(df, size = 1, replace = TRUE)
+}
+```
+
+does this work?
+```{r}
+simu_df_nonconst %>% 
+  boot_sample() %>% 
+  ggplot(aes(x = x, y = y)) +
+  geom_point(alpha = 0.5) +
+  geom_smooth(method = "lm", se = FALSE) +
+  xlim(c(-2,4)) +
+  ylim(c(-5,16))
+```
+
+so I want to formalize this a bit and extract results
+```{r}
+boot_straps = 
+  tibble(
+    iter = 1:5000
+  ) %>% 
+  mutate(
+    bootstrap_sample = map(iter, \(i) boot_sample(df = simu_df_nonconst))
+  )
+```
+
+sanity check - note: you change number in `nth`
+```{r}
+boot_straps %>% 
+  pull(bootstrap_sample) %>% 
+  nth(3) %>% 
+  ggplot(aes(x = x, y = y)) +
+  geom_point(alpha = 0.5) +
+  geom_smooth(method = "lm", se = FALSE) +
+  xlim(c(-2,4)) +
+  ylim(c(-5,16))
+```
+
+actually run my analyses
+```{r}
+bootstrap_results = 
+  boot_straps %>% 
+  mutate(
+    fits = map(bootstrap_sample, \(df) lm(y ~ x, data = df)),
+    results = map(fits, broom::tidy)
+  )
+```
+
+look at results
+```{r}
+bootstrap_results %>% 
+  select(iter, results) %>% 
+  unnest(results) %>% 
+  group_by(term) %>% 
+  summarize(
+    mean = mean(estimate),
+    se = sd(estimate)
+  )
+```
+
+loot at these first
+```{r}
+bootstrap_results %>% 
+  select(iter, results) %>% 
+  unnest(results) %>% 
+  filter(term == "x") %>% 
+  ggplot(aes(x = estimate)) +
+  geom_density()
+```
+
+```{r}
+bootstrap_results %>% 
+  select(iter, results) %>% 
+  unnest(results) %>% 
+  group_by(term) %>% 
+ summarise(
+   cis_lower = quantile(estimate, 0.025),
+   cis_upper = quantile(estimate, 0.975),
+ )
+```
+
+do it again but faster this time
+```{r}
+bootstrap_results = 
+  simu_df_nonconst %>% 
+  bootstrap(n = 10) %>% 
+  mutate(
+    df = map(strap, as_tibble),
+    fits = map(df, \(df) lm(y ~ x, data = df)),
+    results = map(fits, broom::tidy)
+  ) %>% 
+  select(.id, results) %>% 
+  unnest(results)
+```
+
+```{r}
+bootstrap_results %>% 
+  group_by(term) %>% 
+  summarize(
+    mean = mean(estimate),
+    se = sd(estimate)
+  )
+```
+
+## airbnb
+
+```{r}
+data("nyc_airbnb") 
+
+nyc_airbnb = 
+  nyc_airbnb %>% 
+  mutate(stars = review_scores_location / 2) %>% 
+  rename(
+    borough = neighbourhood_group
+  ) %>% 
+  filter(
+    borough != "Staten Island"
+  ) %>% 
+  drop_na(price, stars, room_type) %>% 
+  select(price, stars, room_type, borough)
+```
+
+```{r}
+nyc_airbnb %>% 
+  ggplot(aes(x = stars, y = price, color = room_type)) +
+  geom_point(alpha = .5)
+```
+
+try to do the bootstrap
+```{r}
+airbnb_bootstrap_results = 
+  nyc_airbnb %>% 
+  filter(borough == "Manhattan") %>% 
+  bootstrap(n = 10) %>% 
+  mutate(
+    df = map(strap, as_tibble),
+    fits = map(df, \(df) lm(price ~ stars + room_type, data = df)),
+    results = map(fits, broom::tidy)
+  ) %>% 
+  select(.id, results) %>% 
+  unnest(results)
+```
+
+loot at the distribution of slope of stars
+```{r}
+airbnb_bootstrap_results %>% 
+  filter(term == "stars") %>% 
+  ggplot(aes(x = estimate)) +
+  geom_density()
+```
+
+```{r}
+
+```
+
+```{r}
+
+```
+

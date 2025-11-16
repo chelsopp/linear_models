@@ -1,0 +1,245 @@
+---
+title: "Cross Validation"
+output: github_document
+date: "2025-11-11"
+---
+
+```{r}
+library(tidyverse)
+library(p8105.datasets)
+library(modelr)
+```
+
+```{r}
+data("lidar")
+```
+
+look at data
+```{r}
+lidar
+
+lidar_df = 
+  lidar %>% 
+  mutate(id = row_number())
+
+lidar_df %>% 
+  ggplot(aes(x = range, y = logratio)) +
+  geom_point()
+```
+
+## Create dataframes
+
+note: `anti_join` means give me everything in the larger dataset and not in the smaller dataset
+```{r}
+train_df = 
+  sample_frac(lidar_df, size = .8) %>% 
+  arrange(id)
+
+test_df = anti_join(lidar_df, train_df, by = "id")
+```
+
+```{r}
+  ggplot(train_df, aes(x = range, y = logratio)) +
+  geom_point() +
+  geom_point(data = test_df, color = "red")
+```
+
+fit a few models to `train_df`
+```{r}
+linear_mod = lm(logratio ~ range, data = train_df)
+```
+
+```{r}
+train_df %>% 
+  add_predictions(linear_mod) %>% 
+  ggplot(aes(x = range, y =logratio)) +
+  geom_point() +
+  geom_line(aes(y = pred), color = "red")
+```
+ 
+note: don't do `wiggly_mod`
+```{r}
+smooth_mod = mgcv::gam(logratio ~ s(range), data = train_df)
+wiggly_mod = mgcv::gam(logratio ~ s(range, k = 30), sp = 10e-6, data = train_df)
+```
+
+```{r}
+train_df %>% 
+  add_predictions(smooth_mod) %>% 
+  ggplot(aes(x = range, y =logratio)) +
+  geom_point() +
+  geom_line(aes(y = pred), color = "red")
+```
+
+this model is most likely over fitting
+```{r}
+train_df %>% 
+  add_predictions(wiggly_mod) %>% 
+  ggplot(aes(x = range, y =logratio)) +
+  geom_point() +
+  geom_line(aes(y = pred), color = "red")
+```
+
+try computing our RMSEs
+```{r}
+rmse(linear_mod, test_df)
+rmse(smooth_mod, test_df)
+rmse(wiggly_mod, test_df)
+```
+
+# Iterate
+
+```{r}
+cv_df = 
+  crossv_mc(lidar_df, n = 100) %>% 
+  mutate(
+    train = map(train, as_tibble),
+    test = map(test, as_tibble)
+  )
+```
+
+did this work?...Yes 
+```{r}
+cv_df %>% pull(train) %>% nth(1)
+```
+
+let's fit models over and over.
+
+```{r}
+lidar_lm = function(df) {
+  
+  lm(logratio ~ range, data = df)
+}
+```
+
+```{r}
+cv_df %>% 
+  mutate(
+    linear_fits = map(train, lidar_lm)
+  )
+```
+
+note: what I have below is the same this above
+note: test is a df of interest
+```{r}
+cv_df = 
+  cv_df %>% 
+  mutate(
+    linear_fits = map(train, \(df) lm(logratio ~ range, data = df)),
+    smooth_fits = map(train, \(df) mgcv::gam(logratio ~ s(range), data = df)),
+    wiggly_fits = map(train, \(df) mgcv::gam(logratio ~ s(range, k = 50), sp = 10e-8, data = df))
+  ) %>% 
+  mutate(
+    rmse_linear = map2_dbl(linear_fits, test, rmse),
+    rmse_smooth = map2_dbl(smooth_fits, test, rmse),
+    rmse_wiggly = map2_dbl(wiggly_fits, test, rmse)
+  )
+```
+
+let's try to look at this better
+```{r}
+cv_df %>% 
+  select(starts_with("rmse")) %>% 
+  pivot_longer(
+    everything(),
+    names_to = "model",
+    values_to = "rmse",
+    names_prefix = "rmse_"
+  ) %>% 
+  ggplot(aes(x = model, y = rmse)) +
+  geom_violin()
+```
+
+## Child growth
+```{r}
+growth_df = 
+  read_csv("data/nepalese_children.csv")
+```
+
+weight v arm_c
+```{r}
+growth_df %>% 
+  ggplot(aes(x = weight, y = armc)) +
+  geom_point(alpha = .5)
+```
+
+lets show the models we might use
+```{r} 
+growth_df = 
+  growth_df %>% 
+  mutate(
+    weight_cp7 = (weight > 7) * (weight - 7)
+  )
+```
+
+note `pwl`  creates a line up to one change point then creates another line, change point is defined in the next code chunk above
+```{r}
+linear_mod = lm(armc ~ weight, data = growth_df)
+pwl_mod = lm(armc ~ weight + weight_cp7, data = growth_df)
+smooth_mod = mgcv::gam(armc ~ s(weight), data = growth_df)
+```
+
+```{r}
+growth_df %>% 
+  add_predictions(linear_mod) %>% 
+  ggplot(aes(x = weight, y = armc)) +
+  geom_point(alpha = 0.5) +
+  geom_line(aes(y = pred), color = "red")
+```
+
+
+```{r}
+growth_df %>% 
+  add_predictions(pwl_mod) %>% 
+  ggplot(aes(x = weight, y = armc)) +
+  geom_point(alpha = 0.5) +
+  geom_line(aes(y = pred), color = "red")
+```
+
+```{r}
+growth_df %>% 
+  add_predictions(smooth_mod) %>% 
+  ggplot(aes(x = weight, y = armc)) +
+  geom_point(alpha = 0.5) +
+  geom_line(aes(y = pred), color = "red")
+```
+
+now cross validate--which line makes best predictions.
+```{r}
+cv_df = 
+  crossv_mc(growth_df, n = 100) %>% 
+  mutate(
+    train = map(train, as_tibble),
+    test = map(test, as_tibble)
+  )
+```
+
+```{r}
+cv_df = 
+  cv_df %>% 
+  mutate(
+    linear_mod = map(train, \(df) lm(armc ~ weight, data = df)),
+    pwl_mod = map(train, \(df) lm(armc ~ weight + weight_cp7, data = df)), 
+    smooth_mod = map(train, \(df) mgcv::gam(armc ~ s(weight), data = df))
+  ) %>% 
+  mutate(
+    rmse_linear = map2_dbl(linear_mod, test, rmse),
+    rmse_pwl = map2_dbl(pwl_mod, test, rmse),
+    rmse_smooth = map2_dbl(smooth_mod, test, rmse)
+  )
+```
+
+create my boxplots
+```{r}
+cv_df %>% 
+  select(starts_with("rmse")) %>% 
+  pivot_longer(
+    everything(),
+    names_to = "model",
+    values_to = "rmse",
+    names_prefix = "rmse_"
+  ) %>% 
+  ggplot(aes(x = model, y = rmse)) +
+  geom_violin()
+```
+

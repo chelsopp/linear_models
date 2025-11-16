@@ -73,3 +73,146 @@ fit %>%
   knitr::kable(digits = 3)
 ```
 
+## Diagnostics
+
+look at residuals
+```{r}
+nyc_airbnb %>% 
+  modelr::add_residuals(fit) %>% 
+  modelr::add_predictions(fit)
+```
+
+```{r}
+nyc_airbnb %>% 
+  modelr::add_residuals(fit) %>% 
+  modelr::add_predictions(fit) %>% 
+  filter(resid < 1000) %>% 
+  ggplot(aes(x = resid)) +
+  geom_histogram()
+```
+
+```{r}
+nyc_airbnb %>% 
+  modelr::add_residuals(fit) %>% 
+  modelr::add_predictions(fit) %>% 
+  filter(resid < 1000) %>% 
+  ggplot(aes(x = borough, y = resid)) +
+  geom_violin()
+```
+
+```{r}
+nyc_airbnb %>% 
+  modelr::add_residuals(fit) %>% 
+  modelr::add_predictions(fit) %>% 
+  filter(resid < 1000) %>% 
+  ggplot(aes(x = stars, y = resid)) +
+  geom_point()
+```
+
+#Hypotheis testing
+```{r}
+fit %>% 
+  broom::tidy()
+```
+
+what about a categorical variable
+```{r}
+fit_alt = lm(price ~ stars + borough + room_type, data = nyc_airbnb)
+fit_null = lm(price ~ stars + borough, data = nyc_airbnb)
+
+anova(fit_null, fit_alt) %>% 
+  broom::tidy()
+```
+
+## Interactions vs nested data
+```{r}
+fit_interactions = 
+  lm(price ~ stars * borough + room_type * borough, data = nyc_airbnb)
+
+fit_interactions %>% 
+  broom::tidy()
+```
+
+```{r}
+nyc_airbnb %>% 
+  filter(borough == "Brooklyn") %>% 
+  lm(price ~ stars + room_type, data = .) %>% 
+  broom::tidy()
+```
+
+write a short function - handy for HW5
+```{r}
+lm_airbnb = function(df) {
+  
+  lm(price ~ stars + room_type, data = df)
+}
+
+nyc_airbnb %>% 
+  filter(borough == "Queens") %>% 
+  lm_airbnb() %>% 
+  broom::tidy()
+```
+
+create a list of data frames and iterate fit model each time - handy for HW5
+```{r}
+nested_lm_results = 
+  nyc_airbnb %>% 
+  nest(data = -borough) %>% 
+  mutate(
+    fits = map(data, lm_airbnb),
+    results = map(fits, broom::tidy)
+  ) %>% 
+  select(borough, results) %>% 
+  unnest(results)
+```
+
+```{r}
+nested_lm_results %>% 
+  select(borough, term, estimate) %>% 
+  pivot_wider(
+    names_from = term,
+    values_from = estimate
+  )
+```
+
+use an *anonymous* function instead of airbnb
+```{r}
+nested_lm_results = 
+  nyc_airbnb %>% 
+  nest(data = -borough) %>% 
+  mutate(
+    fits = map(data, \(df) lm(price ~ stars + room_type, data = df)),
+    results = map(fits, broom::tidy)
+  ) %>% 
+  select(borough, results) %>% 
+  unnest(results)
+```
+
+more extreme example
+```{r}
+manhattan_analysis = 
+  nyc_airbnb %>% 
+  filter(
+    borough == "Manhattan"
+  ) %>% 
+  nest(data = -neighbourhood) %>% 
+  mutate(
+   fits = map(data, \(df) lm(price ~ stars + room_type, data = df)),
+   results = map(fits, broom::tidy)
+  ) %>% 
+  select(neighbourhood, results) %>% 
+  unnest(results)
+  
+```
+
+make a plot
+```{r}
+manhattan_analysis %>% 
+  filter(term == "stars") %>% 
+  mutate(
+    neighbourhood = fct_reorder(neighbourhood, estimate)
+  ) %>% 
+  ggplot(aes(x = neighbourhood, y = estimate)) +
+  geom_point() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
